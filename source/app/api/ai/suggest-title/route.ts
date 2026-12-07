@@ -8,7 +8,11 @@ import { beginAiSpend } from '@/lib/ai/spend'
 import { TitleInput, TitleSuggestions, parseModelJson } from '@/lib/ai/schemas'
 
 const client = new Anthropic()
-const MODEL = 'claude-sonnet-4-20250514'
+// Claude Sonnet 4 is retired on the Claude API. Sonnet 5.5 is $2 / $10 a
+// million tokens, against Sonnet 4's $3 / $15. It thinks by default;
+// `between_tools` (no tools here, so no thinking) keeps the short reply
+// budget for the answer.
+const MODEL = 'claude-sonnet-5-5'
 
 export async function POST(request: NextRequest) {
   const refused = crossSiteRefusal(request)
@@ -31,6 +35,7 @@ export async function POST(request: NextRequest) {
     const message = await client.messages.create({
       model: MODEL,
       max_tokens: 500,
+      thinking: { type: 'between_tools' },
       system: 'You are a headline writer for a blog. Write sharp, confident, benefit-driven blog titles. No clickbait, no vague hype. Return a JSON array of 3 title suggestions. Return ONLY the JSON array, no other text.',
       messages: [{
         role: 'user',
