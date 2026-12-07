@@ -111,6 +111,26 @@ test('AI post: a body with a node the site does not draw is a 502, never handed 
   assert.equal((await POST(post('/api/ai/generate', { topic: 'gardens' }))).status, 200)
 })
 
+test('AI routes call Claude Sonnet 5.5 with up-front thinking off, so the reply budget is the answer', async () => {
+  const replies = {
+    'ai/generate': [{ topic: 'gardens' }, JSON.stringify({
+      title: 'T', slug: 't', excerpt: 'e', metaDescription: 'm', suggestedCategories: [],
+      body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hi' }] }] },
+    })],
+    'ai/suggest-meta': [{ title: 'T' }, '{"metaDescription": "Plan once, water less."}'],
+    'ai/suggest-title': [{ excerpt: 'x' }, '["One", "Two", "Three"]'],
+  }
+  for (const [rel, [body, text]] of Object.entries(replies)) {
+    const { POST } = await route(rel)
+    fakes.modelText = text
+    assert.equal((await POST(post(`/api/${rel}`, body))).status, 200, rel)
+    const sent = calls.anthropicRequests.at(-1)
+    assert.equal(sent.model, 'claude-sonnet-5-5', rel)
+    assert.deepEqual(sent.thinking, { type: 'between_tools' }, rel)
+    assert.equal('temperature' in sent, false, rel)
+  }
+})
+
 test('AI routes share one per-admin budget: every route spends from it', async () => {
   fakes.aiAllowed = false
   for (const [rel, body] of [['ai/generate', { topic: 'x' }], ['ai/suggest-meta', { title: 'T' }], ['ai/suggest-title', {}]]) {

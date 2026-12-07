@@ -9,7 +9,10 @@ import { beginAiSpend } from '@/lib/ai/spend'
 import { GenerateInput, GeneratedPost, parseModelJson } from '@/lib/ai/schemas'
 
 const client = new Anthropic()
-const MODEL = 'claude-sonnet-4-6'
+// Claude Sonnet 5.5: $2 / $10 a million tokens, against Sonnet 4.6's $3 / $15.
+// It thinks by default; `between_tools` (no tools here, so no thinking) keeps
+// the whole reply budget for the post, as Sonnet 4.6 did.
+const MODEL = 'claude-sonnet-5-5'
 
 const SYSTEM_PROMPT = `You are a helpful blog-writing assistant. Write clear, well-structured, SEO-aware blog posts on the given topic.
 
@@ -91,6 +94,7 @@ export async function POST(request: NextRequest) {
     const message = await client.messages.create({
       model: MODEL,
       max_tokens: 8000,
+      thinking: { type: 'between_tools' },
       messages: [{ role: 'user', content: userPrompt }],
       system: SYSTEM_PROMPT,
     })

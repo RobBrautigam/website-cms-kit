@@ -5,6 +5,8 @@ export const calls = {
   audit: [],
   regenerate: 0,
   anthropic: 0,
+  /** The parameters of each model request, in order. */
+  anthropicRequests: [],
   passwords: [],
   /** Rate-limit buckets spent, in order. */
   limits: [],
@@ -49,6 +51,7 @@ export function resetStubs() {
   calls.audit = []
   calls.regenerate = 0
   calls.anthropic = 0
+  calls.anthropicRequests = []
   calls.passwords = []
   calls.limits = []
   calls.queries = []
