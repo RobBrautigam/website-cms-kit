@@ -37,14 +37,14 @@ A working version of the admin that runs entirely in your browser. Sign in with 
 
 ## Quick start from a clean clone
 
-You need Node 22.18 or later and git. No Supabase project, Docker or API key is needed for any of these steps.
+You need Node 22.18 or later and git. No Supabase project, Docker or API key is needed for any of these steps. On Windows, run them in Git Bash (it comes with git), and type `python` where the last step says `python3`.
 
 ```bash
 git clone https://github.com/RobBrautigam/website-cms-kit.git
 cd website-cms-kit
 
 # 1. The tests: all six migrations on an in-memory Postgres, the route handlers,
-#    the SEO rules, the redirect checks and the editor's content checks
+#    the SEO rules, the redirect checks and the content checks in the editor
 #    (280 tests, under a minute).
 npm ci --prefix source/supabase/tests
 npm test --prefix source/supabase/tests
@@ -54,7 +54,7 @@ npm ci --prefix source/typecheck
 npm run typecheck --prefix source/typecheck
 
 # 3. The demo, served locally (any static server works).
-python -m http.server 8000
+python3 -m http.server 8000
 # then open http://localhost:8000/demo/
 ```
 
