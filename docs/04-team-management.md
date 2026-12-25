@@ -16,7 +16,7 @@ The invitee lands on `/admin/reset-password?context=invite` and sets their own p
 
 ## Change role
 
-`PATCH /api/admin/users/[id]/role`. Guarded so the system can never lose its last super-admin: `isLastActiveSuperAdmin()` (`source/lib/auth/team-queries.ts`) blocks demoting the only remaining active super-admin (GitHub's "cannot remove last owner" rule). Records `user.role_change`.
+`PATCH /api/admin/users/[id]/role`. Guarded so the system can never lose its last super-admin: `isLastActiveSuperAdmin()` (`source/lib/auth/team-queries.ts`) blocks demoting the only remaining active super-admin (GitHub's "cannot remove last owner" rule). When the check itself cannot be made, nothing is changed and the answer is a 500. The list is read once more after the write (`superAdminRemains()`), and the role goes back if no active super-admin is left. Deactivating works the same way. Records `user.role_change`.
 
 ## Deactivate / reactivate
 

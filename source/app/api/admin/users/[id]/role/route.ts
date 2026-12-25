@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createServiceClient } from '@/lib/supabase/server'
 import { requireSuperAdmin } from '@/lib/auth/require'
-import { isLastActiveSuperAdmin } from '@/lib/auth/team-queries'
+import { isLastActiveSuperAdmin, superAdminRemains } from '@/lib/auth/team-queries'
 import { recordAdminAction } from '@/lib/auth/audit'
 import { crossSiteRefusal } from '@/lib/security/request-origin'
 
@@ -42,14 +42,25 @@ export async function PATCH(
   const newRole = parsed.data.role
 
   // If we're DEMOTING a super_admin to admin, verify they aren't the last one.
-  if (newRole === 'admin' && (await isLastActiveSuperAdmin(targetUserId))) {
-    return NextResponse.json(
-      {
-        error:
-          'Cannot demote the only active super-admin. Promote someone else first.',
-      },
-      { status: 400 },
-    )
+  if (newRole === 'admin') {
+    let isLast: boolean
+    try {
+      isLast = await isLastActiveSuperAdmin(targetUserId)
+    } catch {
+      return NextResponse.json(
+        { error: 'Could not check the other super-admins, so nothing was changed. Try again.' },
+        { status: 500 },
+      )
+    }
+    if (isLast) {
+      return NextResponse.json(
+        {
+          error:
+            'Cannot demote the only active super-admin. Promote someone else first.',
+        },
+        { status: 400 },
+      )
+    }
   }
 
   const svc = createServiceClient()
@@ -71,13 +82,38 @@ export async function PATCH(
 
   const previousRole = existing.role as string
 
-  const { error } = await svc
+  // Written only over the role just read, so two changes at once never mix.
+  const { data: changed, error } = await svc
     .from('user_roles')
     .update({ role: newRole })
     .eq('user_id', targetUserId)
+    .eq('role', previousRole)
+    .select('user_id')
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 })
+  }
+  if (!changed?.length) {
+    return NextResponse.json(
+      { error: 'This role was changed at the same moment. Look at the team list and try again.' },
+      { status: 409 },
+    )
+  }
+
+  let undoFailure: string | null = null
+  if (newRole === 'admin' && previousRole === 'super_admin' && !(await superAdminRemains())) {
+    const { error: undoError } = await svc
+      .from('user_roles')
+      .update({ role: previousRole })
+      .eq('user_id', targetUserId)
+      .eq('role', newRole)
+    if (!undoError) {
+      return NextResponse.json(
+        { error: 'Could not confirm another active super-admin, so the role was put back. Try again.' },
+        { status: 500 },
+      )
+    }
+    undoFailure = undoError.message
   }
 
   await recordAdminAction({
@@ -87,5 +123,8 @@ export async function PATCH(
     payload: { from: previousRole, to: newRole },
   })
 
+  if (undoFailure) {
+    return NextResponse.json({ error: `The role could not be put back: ${undoFailure}` }, { status: 500 })
+  }
   return NextResponse.json({ success: true, role: newRole })
 }

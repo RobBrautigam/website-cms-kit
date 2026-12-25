@@ -45,7 +45,7 @@ cd website-cms-kit
 
 # 1. The tests: all six migrations on an in-memory Postgres, the route handlers,
 #    the SEO rules, the redirect checks and the content checks in the editor
-#    (280 tests, under a minute).
+#    (294 tests, under a minute).
 npm ci --prefix source/supabase/tests
 npm test --prefix source/supabase/tests
 
@@ -134,7 +134,7 @@ npm install
 npm test
 ```
 
-The tests load all six migrations into an in-memory database with a small stand-in for Supabase's `auth` and `storage` schemas, then check every staging rule as the public key, a signed-in user without an admin role, a deactivated admin, an admin who has not set up two-factor yet, and admins with two-factor set up, both before and after they complete it in the session. The route tests run the real handlers against small stand-ins for Next.js and Supabase: the same-site check, the password before new recovery codes, the AI limits, daily cap, spend record and schemas, the password and recovery-code limits, the redirect counter, image promotion and its ledger, live-post autosave, restoring a revision, the media library's alt text and delete rules, the scheduled-images job, and the redirect actions refusing a loop. The SEO rules, the redirect chains, the redirect a renamed post gets and the editor's content checks are tested the same way. 280 tests in all. The kit also type-checks on its own against the Next.js 16.4 types (`cd source/typecheck && npm ci && npm run typecheck`).
+The tests load all six migrations into an in-memory database with a small stand-in for Supabase's `auth` and `storage` schemas, then check every staging rule as the public key, a signed-in user without an admin role, a deactivated admin, an admin who has not set up two-factor yet, and admins with two-factor set up, both before and after they complete it in the session. The route tests run the real handlers against small stand-ins for Next.js and Supabase: the same-site check, the password before new recovery codes, the AI limits, daily cap, spend record and schemas, the password and recovery-code limits, the redirect counter, image promotion and its ledger, live-post autosave, restoring a revision, the media library's alt text and delete rules, the scheduled-images job, and the redirect actions refusing a loop. The SEO rules, the redirect chains, the redirect a renamed post gets and the editor's content checks are tested the same way. 294 tests in all. The kit also type-checks on its own against the Next.js 16.4 types (`cd source/typecheck && npm ci && npm run typecheck`).
 
 ## 60-second tour
 

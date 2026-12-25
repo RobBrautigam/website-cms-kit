@@ -77,6 +77,8 @@ export async function fetchTestimonialById(
 
 const ALLOWED_TAGS = new Set(["strong", "em", "mark", "br"]);
 const TAG_NORMALIZE: Record<string, string> = { b: "strong", i: "em" };
+/** A tag's name as HTML writes one ("p", "x-card", "o:p"). An address in angle brackets is not one. */
+const TAG_NAME = /^[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?$/i;
 const DANGEROUS_TAGS = ["script", "style", "iframe", "object", "embed", "noscript"];
 
 export function sanitizeQuote(input: string): string {
@@ -99,7 +101,8 @@ export function sanitizeQuote(input: string): string {
   });
 
   // 3. For remaining tags: keep allowed (without attributes), strip disallowed (preserve inner text).
-  s = s.replace(/<\/?([a-zA-Z][a-zA-Z0-9]*)(\s[^>]*)?\/?>/g, (full, tagName) => {
+  s = s.replace(/<\/?([a-zA-Z][^\s\/>]*)(?:[\s\/][^>]*)?>/g, (full, tagName) => {
+    if (!TAG_NAME.test(tagName)) return full;
     const lower = tagName.toLowerCase();
     if (!ALLOWED_TAGS.has(lower)) return "";
     const isClose = full.startsWith("</");
@@ -107,7 +110,11 @@ export function sanitizeQuote(input: string): string {
     return isClose ? `</${lower}>` : `<${lower}>`;
   });
 
-  return s.replace(/\s{2,}/g, " ").trim();
+  s = s.replace(/\s{2,}/g, " ").trim();
+
+  // 4. The result is the allowed tags and text: a "<" that opens anything else is written as text.
+  // "5 < 6" and "<3" stay as typed.
+  return s.replace(/<(?!(?:\/?(?:strong|em|mark)|br)>)(?=[a-zA-Z\/!?])/g, "&lt;");
 }
 
 export interface CreatePublicTestimonialInput {

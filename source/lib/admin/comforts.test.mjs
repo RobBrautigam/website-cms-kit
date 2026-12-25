@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { altTextRefusal, bodyImagesMissingAlt } from './alt-text.ts'
 import { searchPreview, socialPreview, clip } from './previews.ts'
-import { AUTOSAVE_DELAY_MS, autosaveLabel, autosaveTarget, createSaveGate, isDirty, snapshot } from './autosave.ts'
+import { AUTOSAVE_DELAY_MS, autosaveLabel, autosaveTarget, browserCopyState, createSaveGate, isDirty, snapshot } from './autosave.ts'
 import { MAX_BULK, bulkSummary, isBulkAction, planBulk } from './bulk.ts'
 import { THEME_COOKIE, nextTheme, parseTheme, themeCookie } from './theme.ts'
 
@@ -104,6 +104,16 @@ test('unsaved changes are content changes, not key order', () => {
   const saved = snapshot({ title: 'A', body: { type: 'doc', content: [] } })
   assert.equal(isDirty(saved, { body: { content: [], type: 'doc' }, title: 'A' }), false)
   assert.equal(isDirty(saved, { title: 'B', body: { type: 'doc', content: [] } }), true)
+})
+
+test('a copy kept in the browser is offered for what it is: nothing new, unsaved edits, or older than the post', () => {
+  const v1 = snapshot({ title: 'First' })
+  const v2 = snapshot({ title: 'Second, by a teammate' })
+  const mine = snapshot({ title: 'First, edited' })
+  assert.equal(browserCopyState({ content: v1, base: v1 }, v1), 'same')
+  assert.equal(browserCopyState({ content: mine, base: v1 }, v1), 'unsaved')
+  assert.equal(browserCopyState({ content: mine, base: v1 }, v2), 'older')
+  assert.equal(browserCopyState({ content: v1 }, v2), 'older', 'a copy kept before the base was recorded')
 })
 
 test('the autosave label says where the work is', () => {
