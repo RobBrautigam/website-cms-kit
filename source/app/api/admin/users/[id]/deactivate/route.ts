@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { requireSuperAdmin } from '@/lib/auth/require'
-import { isLastActiveSuperAdmin } from '@/lib/auth/team-queries'
+import { isLastActiveSuperAdmin, superAdminRemains } from '@/lib/auth/team-queries'
 import { recordAdminAction } from '@/lib/auth/audit'
 import { crossSiteRefusal } from '@/lib/security/request-origin'
 
@@ -29,7 +29,16 @@ export async function POST(
 
   const { id: targetUserId } = await params
 
-  if (await isLastActiveSuperAdmin(targetUserId)) {
+  let isLast: boolean
+  try {
+    isLast = await isLastActiveSuperAdmin(targetUserId)
+  } catch {
+    return NextResponse.json(
+      { error: 'Could not check the other super-admins, so nothing was changed. Try again.' },
+      { status: 500 },
+    )
+  }
+  if (isLast) {
     return NextResponse.json(
       {
         error:
@@ -53,10 +62,14 @@ export async function POST(
     return NextResponse.json({ error: banError.message }, { status: 500 })
   }
 
-  const { error: markError } = await svc
+  // Answers with the role of the account this call switched off, or nothing when it was off already.
+  const deactivatedAt = new Date().toISOString()
+  const { data: marked, error: markError } = await svc
     .from('user_roles')
-    .update({ deactivated_at: new Date().toISOString() })
+    .update({ deactivated_at: deactivatedAt })
     .eq('user_id', targetUserId)
+    .is('deactivated_at', null)
+    .select('role')
 
   if (markError) {
     // Best-effort rollback: lift the ban so we don't leave a half-state.
@@ -66,6 +79,26 @@ export async function POST(
     return NextResponse.json({ error: markError.message }, { status: 500 })
   }
 
+  let undoFailure: string | null = null
+  if (marked?.[0]?.role === 'super_admin' && !(await superAdminRemains())) {
+    // The ban first, as /reactivate does: an account never reads as active while it cannot sign in.
+    const { error: unbanError } = await svc.auth.admin.updateUserById(targetUserId, { ban_duration: 'none' })
+    const { error: undoError } = unbanError
+      ? { error: unbanError }
+      : await svc
+          .from('user_roles')
+          .update({ deactivated_at: null })
+          .eq('user_id', targetUserId)
+          .eq('deactivated_at', deactivatedAt)
+    if (!undoError) {
+      return NextResponse.json(
+        { error: 'Could not confirm another active super-admin, so the account was put back. Try again.' },
+        { status: 500 },
+      )
+    }
+    undoFailure = undoError.message
+  }
+
   await recordAdminAction({
     action: 'user.deactivate',
     resource_type: 'user',
@@ -73,5 +106,8 @@ export async function POST(
     payload: { email: targetEmail },
   })
 
+  if (undoFailure) {
+    return NextResponse.json({ error: `The account could not be put back: ${undoFailure}` }, { status: 500 })
+  }
   return NextResponse.json({ success: true })
 }

@@ -2,6 +2,17 @@
 
 All notable changes to this kit. Dates are when the change landed on `main`.
 
+## Unreleased (2026-12-25)
+
+Input is checked more strictly in two places, and the post editor keeps a browser copy only of unsaved changes. No migration.
+
+### Changed
+
+- **A testimonial's quote** (`sanitizeQuote()`, `lib/supabase/testimonials.ts`) comes out with the formatting it may use and plain text, and nothing else. Ordinary text such as "5 < 6" is left as typed, and an address typed as `<name@example.com>` stays readable.
+- **Changing a role and deactivating a member** change nothing when the check on the other super-admins cannot be made. The answer is a 500 that says so. The list is read once more after the write, and the change is undone if no active super-admin is left. A role changed by someone else at the same moment is left alone (409).
+- **The copy the post editor keeps in the browser** (`components/admin/PostForm.tsx`, `lib/admin/autosave.ts`) is made only while there are unsaved changes and goes once they are saved or undone. A copy older than the saved post says so before it is restored, and a save or an autosave that reached no post says so.
+- 13 more tests (294 in all), in `lib/supabase/testimonials.test.mjs`, `supabase/tests/team-routes.test.mjs` and `lib/admin/comforts.test.mjs`.
+
 ## Unreleased (2026-11-19)
 
 Unused code removed; nothing the kit does changed. No migration.

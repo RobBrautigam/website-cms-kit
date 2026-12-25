@@ -79,19 +79,43 @@ export async function fetchTeamMembers(): Promise<TeamMember[]> {
 }
 
 /**
- * Returns true iff the given user is the only currently-active super_admin.
- * Used to guard role-demotion and deactivation so the system never ends up
- * with zero super-admins. Mirrors GitHub's "cannot remove last owner" rule.
+ * The user ids of every active super_admin. Throws when the read fails: a
+ * caller that cannot check changes nothing.
  */
-export async function isLastActiveSuperAdmin(userId: string): Promise<boolean> {
+async function activeSuperAdminIds(): Promise<string[]> {
   const svc = createServiceClient()
   const { data, error } = await svc
     .from('user_roles')
-    .select('user_id, role, deactivated_at')
+    .select('user_id')
     .eq('role', 'super_admin')
     .is('deactivated_at', null)
 
-  if (error || !data) return false
-  if (data.length !== 1) return false
-  return data[0].user_id === userId
+  if (error || !data) {
+    throw new Error(error?.message ?? 'Could not read the super-admins.')
+  }
+  return data.map((row) => row.user_id as string)
+}
+
+/**
+ * Returns true iff the given user is the only currently-active super_admin.
+ * Used to guard role-demotion and deactivation so the system never ends up
+ * with zero super-admins. Mirrors GitHub's "cannot remove last owner" rule.
+ * Throws when the read fails.
+ */
+export async function isLastActiveSuperAdmin(userId: string): Promise<boolean> {
+  const ids = await activeSuperAdminIds()
+  return ids.length === 1 && ids[0] === userId
+}
+
+/**
+ * Asked again once a demotion or a deactivation is written, since a teammate's
+ * change may have landed in between. False when none is left or the read fails;
+ * the caller then puts the account back as it was.
+ */
+export async function superAdminRemains(): Promise<boolean> {
+  try {
+    return (await activeSuperAdminIds()).length > 0
+  } catch {
+    return false
+  }
 }

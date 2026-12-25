@@ -14,6 +14,8 @@ export const calls = {
   queries: [],
   /** Every rpc: { name, args }. */
   rpc: [],
+  /** Every auth.admin.updateUserById: { id, changes }. */
+  authUpdates: [],
   /** Recovery codes looked up. */
   recoveryLookups: 0,
   /** Storage copies and the publish rpc, in the order they ran. */
@@ -34,6 +36,10 @@ export const fakes = {
   /** Tables whose next insert fails with this message. */
   failInsert: {},
   failSelect: {},
+  /** Tables whose next select alone fails with this message. */
+  failSelectOnce: {},
+  /** When set, lifting a ban fails with this message. */
+  failUnban: null,
   /** When true, a select's .range(from, to) returns only those rows (a row cap, as the Data API has). */
   honorRange: false,
   /** rpc answers by name: a function of the args returning { data, error }. */
@@ -56,6 +62,7 @@ export function resetStubs() {
   calls.limits = []
   calls.queries = []
   calls.rpc = []
+  calls.authUpdates = []
   calls.recoveryLookups = 0
   calls.order = []
   fakes.aiAllowed = true
@@ -66,6 +73,8 @@ export function resetStubs() {
   fakes.tables = {}
   fakes.failInsert = {}
   fakes.failSelect = {}
+  fakes.failSelectOnce = {}
+  fakes.failUnban = null
   fakes.honorRange = false
   fakes.rpc = {}
   fakes.recoveryCode = null

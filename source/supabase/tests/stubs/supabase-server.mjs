@@ -55,6 +55,11 @@ function table(name) {
   const run = async (single) => {
     calls.queries.push({ table: name, op, payload, filters: filters.map(([, c, v]) => [c, v]) })
     const one = (list) => (single ? (list[0] ?? null) : list)
+    if (op === 'select' && fakes.failSelectOnce[name]) {
+      const message = fakes.failSelectOnce[name]
+      delete fakes.failSelectOnce[name]
+      return { data: null, error: { message } }
+    }
     if (op === 'select' && fakes.failSelect[name]) return { data: null, error: { message: fakes.failSelect[name] } }
     if (op === 'insert') {
       if (fakes.failInsert[name]) return { data: null, error: { message: fakes.failInsert[name] } }
@@ -91,6 +96,7 @@ function table(name) {
     limit() { return q },
     range(from, to) { bounds = [from, to]; return q },
     eq(col, v) { filters.push(['eq', col, v]); return q },
+    is(col, v) { filters.push(['eq', col, v]); return q },
     in(col, v) { filters.push(['in', col, v]); return q },
     lte(col, v) { filters.push(['lte', col, v]); return q },
     gte(col, v) { filters.push(['gte', col, v]); return q },
@@ -102,7 +108,17 @@ function table(name) {
 }
 
 const client = () => ({
-  auth: { mfa: { unenroll: async () => ({ error: null }) } },
+  auth: {
+    mfa: { unenroll: async () => ({ error: null }) },
+    admin: {
+      getUserById: async (id) => ({ data: { user: { id, email: 'member@example.com' } }, error: null }),
+      updateUserById: async (id, changes) => {
+        calls.authUpdates.push({ id, changes })
+        if (fakes.failUnban && changes.ban_duration === 'none') return { data: null, error: { message: fakes.failUnban } }
+        return { data: null, error: null }
+      },
+    },
+  },
   from: table,
   rpc: async (name, args) => {
     calls.rpc.push({ name, args })

@@ -92,6 +92,19 @@ export function isDirty(savedSnapshot: string, current: unknown): boolean {
   return snapshot(current) !== savedSnapshot
 }
 
+/**
+ * What to do with the copy an earlier visit kept in this browser, all three
+ * arguments as `snapshot()` fingerprints:
+ *   - `same`: it holds what is open now, so there is nothing to restore;
+ *   - `unsaved`: edits made on top of what is open now;
+ *   - `older`: the post has been saved since those edits began, so restoring
+ *     would replace the newer version, and the editor says so first.
+ */
+export function browserCopyState(copy: { content: string; base?: string }, opened: string): 'same' | 'unsaved' | 'older' {
+  if (copy.content === opened) return 'same'
+  return copy.base === opened ? 'unsaved' : 'older'
+}
+
 export function autosaveLabel(state: {
   target: AutosaveTarget
   dirty: boolean

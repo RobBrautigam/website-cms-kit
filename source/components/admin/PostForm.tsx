@@ -10,7 +10,7 @@ import TipTapRenderer from '@/components/TipTapRenderer'
 import Link from 'next/link'
 import { autosaveStaged, prepareToGoLive, promotePostImages, publishNow, stageChanges } from '@/app/(admin)/admin/staging/actions'
 import { altTextRefusal } from '@/lib/admin/alt-text'
-import { AUTOSAVE_DELAY_MS, autosaveLabel, autosaveTarget, createSaveGate, isDirty, snapshot } from '@/lib/admin/autosave'
+import { AUTOSAVE_DELAY_MS, autosaveLabel, autosaveTarget, browserCopyState, createSaveGate, isDirty, snapshot } from '@/lib/admin/autosave'
 import { reviewLabel, type ReviewStatus } from '@/lib/staging/rules'
 
 const DEFAULT_AUTHOR_SLUG = 'jane-doe'
@@ -58,7 +58,7 @@ export default function PostForm({ initialData, staged = null, children }: PostF
   const [showAI, setShowAI] = useState(false)
   const [showPreview, setShowPreview] = useState(false)
   const [autoSaved, setAutoSaved] = useState(false)
-  const [showRestore, setShowRestore] = useState(false)
+  const [restore, setRestore] = useState<'unsaved' | 'older' | null>(null)
   const [savedDraft, setSavedDraft] = useState<{ body: Record<string, unknown>; meta: PostMeta } | null>(null)
 
   const storageKey = `cms-draft-${initialData?.id || 'new'}`
@@ -110,6 +110,8 @@ export default function PostForm({ initialData, staged = null, children }: PostF
   const [autosaveError, setAutosaveError] = useState<string | null>(null)
   // A status or date change is unsaved too, but only Save writes it.
   const [savedSchedule] = useState(() => `${meta.status}|${meta.publishedAt}`)
+  // What this screen opened on: the browser copy is read against it.
+  const [opened] = useState(() => `${savedSchedule}|${savedSnapshot}`)
   const contentDirty = isDirty(savedSnapshot, contentOf(meta, body))
   const dirty = contentDirty || `${meta.status}|${meta.publishedAt}` !== savedSchedule
   const leaving = useRef(false)
@@ -135,8 +137,8 @@ export default function PostForm({ initialData, staged = null, children }: PostF
       try {
         await gate.autosave(async () => {
           if (target === 'draft') {
-            const result = await supabase.from('blog_posts').update(content).eq('id', initialData!.id!)
-            error = result.error?.message ?? null
+            const result = await supabase.from('blog_posts').update(content).eq('id', initialData!.id!).select('id').maybeSingle()
+            error = result.error?.message ?? (result.data ? null : 'the post was not found. Sign in again and check it is still there')
           } else {
             // Into the staged copy, only while nobody has sent it for review.
             const result = await autosaveStaged(initialData!.id!, content)
@@ -149,6 +151,8 @@ export default function PostForm({ initialData, staged = null, children }: PostF
           if (!error) {
             setSavedSnapshot(snapshot(content))
             setSavedAt(new Date())
+            // A copy still waiting in the banner is now behind the post.
+            setRestore((r) => r && 'older')
           }
         })
       } catch (e) {
@@ -176,33 +180,59 @@ export default function PostForm({ initialData, staged = null, children }: PostF
       const saved = localStorage.getItem(storageKey)
       if (saved) {
         const parsed = JSON.parse(saved)
+        const content = `${parsed.meta.status}|${parsed.meta.publishedAt}|${snapshot(contentOf(parsed.meta, parsed.body))}`
+        const state = browserCopyState({ content, base: parsed.base }, opened)
+        if (state === 'same') {
+          localStorage.removeItem(storageKey)
+          return
+        }
         // eslint-disable-next-line react-hooks/set-state-in-effect -- hydration-safe localStorage reveal
         setSavedDraft(parsed)
-        setShowRestore(true)
+        // A new post has no saved version to be behind.
+        setRestore(isEditing ? state : 'unsaved')
       }
     } catch { /* ignore */ }
-  }, [storageKey])
+  }, [storageKey, contentOf, opened, isEditing])
 
-  // Auto-save every 30 seconds
+  // Every 30 seconds, unsaved changes are kept in this browser with what they
+  // were made on top of. While an earlier copy waits in the banner it keeps its
+  // place, unless this browser is the only place the changes are kept.
+  const keptHere = useRef(false)
+  const serverKeeps =
+    (target === 'draft' || target === 'staged') && !autosaveError && !!meta.title.trim() && !!meta.slug.trim()
   const autoSave = useCallback(() => {
+    if (!dirty || (restore && serverKeeps)) return
     try {
-      localStorage.setItem(storageKey, JSON.stringify({ body, meta }))
+      const base = `${savedSchedule}|${savedSnapshot}`
+      localStorage.setItem(storageKey, JSON.stringify({ body, meta, base }))
+      keptHere.current = true
       setAutoSaved(true)
       setTimeout(() => setAutoSaved(false), 2000)
     } catch { /* ignore */ }
-  }, [body, meta, storageKey])
+  }, [dirty, restore, serverKeeps, body, meta, savedSchedule, savedSnapshot, storageKey])
 
+  // Saved, or undone: the copy this visit made or restored has nothing left to say.
   useEffect(() => {
-    const timer = setInterval(autoSave, 30000)
+    if (dirty || !keptHere.current) return
+    keptHere.current = false
+    try { localStorage.removeItem(storageKey) } catch { /* ignore */ }
+  }, [dirty, storageKey])
+
+  // One timer for the whole visit: typing does not start the 30 seconds again.
+  const latestAutoSave = useRef(autoSave)
+  useEffect(() => { latestAutoSave.current = autoSave }, [autoSave])
+  useEffect(() => {
+    const timer = setInterval(() => latestAutoSave.current(), 30000)
     return () => clearInterval(timer)
-  }, [autoSave])
+  }, [])
 
   function handleRestore() {
     if (!savedDraft) return
+    keptHere.current = true
     setMeta(savedDraft.meta)
     setBody(savedDraft.body)
     setEditorKey((k) => k + 1)
-    setShowRestore(false)
+    setRestore(null)
   }
 
   async function handleSave() {
@@ -254,8 +284,8 @@ export default function PostForm({ initialData, staged = null, children }: PostF
     let error
     let postId = initialData?.id
     if (isEditing) {
-      const result = await supabase.from('blog_posts').update(postData).eq('id', initialData.id)
-      error = result.error
+      const result = await supabase.from('blog_posts').update(postData).eq('id', initialData.id).select('id').maybeSingle()
+      error = result.error ?? (result.data ? null : { message: 'the post was not found. Sign in again and check it is still there.' })
     } else {
       const result = await supabase.from('blog_posts').insert(postData).select('id').single()
       error = result.error
@@ -357,12 +387,16 @@ export default function PostForm({ initialData, staged = null, children }: PostF
   return (
     <>
       {/* Restore Banner */}
-      {showRestore && (
+      {restore && (
         <div className="mb-4 p-3 rounded-lg border border-accent/30 bg-accent/5 flex items-center justify-between">
-          <span className="text-sm text-text-secondary">Unsaved draft found. Restore it?</span>
+          <span className="text-sm text-text-secondary">
+            {restore === 'older'
+              ? 'This browser holds an earlier copy of this post. The post has been saved since, so restoring the copy replaces the newer version.'
+              : 'Unsaved draft found. Restore it?'}
+          </span>
           <div className="flex gap-2">
             <button onClick={handleRestore} className="text-sm font-bold text-accent hover:underline">Restore</button>
-            <button onClick={() => { setShowRestore(false); localStorage.removeItem(storageKey) }} className="text-sm text-text-secondary hover:underline">Dismiss</button>
+            <button onClick={() => { setRestore(null); localStorage.removeItem(storageKey) }} className="text-sm text-text-secondary hover:underline">Dismiss</button>
           </div>
         </div>
       )}
